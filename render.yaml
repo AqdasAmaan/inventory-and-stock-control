@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: inventory-and-stock-control
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm run start
+    healthCheckPath: /login
+    envVars:
+      - key: AUTH_MODE
+        value: supabase
+      - key: SUPABASE_URL
+        value: https://eyfliwdmpgvqdjyyujsk.supabase.co
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
