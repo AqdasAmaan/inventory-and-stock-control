@@ -1,0 +1,32 @@
+{
+  "name": "stockroom-inventory",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build --webpack",
+    "start": "next start",
+    "setup": "tsx --env-file-if-exists=.env.local scripts/setup.ts",
+    "test": "tsx --env-file-if-exists=.env.local --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "test:browser": "tsx --env-file-if-exists=.env.local scripts/browser-check.ts"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.0.0",
+    "csv-parse": "^6.0.0",
+    "next": "^16.0.0",
+    "pg": "^8.16.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "playwright-core": "^1.65.2",
+    "prettier": "^3.10.2",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  }
+}
