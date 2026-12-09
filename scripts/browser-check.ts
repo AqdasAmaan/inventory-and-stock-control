@@ -92,14 +92,24 @@ async function main() {
     await form.getByLabel("Item name").fill("Browser fixture");
     await form.getByLabel("Unit of measure").fill("each");
     await form.getByLabel("Reorder level").fill("5");
+    await form.getByLabel("Category").selectOption({ label: "Packaging" });
     await form.getByRole("button").click();
     await form.getByRole("link", { name: "Open item" }).click();
     await page.waitForURL(/\/items\/\d+$/);
     const itemUrl = page.url();
     await page.getByRole("heading", { name: "Browser fixture" }).waitFor();
+    await page.goto(base + "/settings");
+    await page.getByText("Packaging", { exact: true }).click();
+    const rename = page.locator("details[open] form");
+    await rename.getByLabel("Name").fill("Shipping supplies");
+    await rename.getByRole("button", { name: "Rename" }).click();
+    await page.getByText("Shipping supplies", { exact: true }).waitFor();
     const staff = await browser.newPage();
     await signIn(staff, "staff");
     await staff.goto(itemUrl);
+    await staff
+      .getByText("Category renamed from “Packaging” to “Shipping supplies”")
+      .waitFor();
     const movement = staff
       .locator("form")
       .filter({ has: staff.getByRole("button", { name: "Record movement" }) });

@@ -18,9 +18,10 @@ const attributes = [
 ] as const;
 
 async function locked(db: PoolClient, id: number) {
-  const row = (
-    await db.query("select * from items where id=$1 for update", [id])
-  ).rows[0];
+  const row =
+    // Serialize writes while allowing audit inserts to reference the item.
+    (await db.query("select * from items where id=$1 for no key update", [id]))
+      .rows[0];
   if (!row) throw new InputError("Item does not exist.");
   return row;
 }
@@ -30,6 +31,28 @@ async function clearRecovered(db: PoolClient, id: number) {
     [id],
   );
 }
+export async function renameCategory(actor: Actor, id: number, name: string) {
+  manager(actor);
+  const next = required(name, "Category name");
+  await transaction(async (db) => {
+    // Also blocks new item references until the audit batch is complete.
+    const {
+      rows: [category],
+    } = await db.query("select name from categories where id=$1 for update", [
+      id,
+    ]);
+    if (!category) throw new InputError("Category does not exist.");
+    if (category.name === next) return;
+    await db.query("update categories set name=$1 where id=$2", [next, id]);
+    await db.query(
+      `insert into events(item_id, actor_id, kind, field, old_value, new_value, at)
+       select id, $2, 'changed', 'category_name', $3, $4, statement_timestamp()
+       from items where category_id=$1`,
+      [id, actor.id, category.name, next],
+    );
+  });
+}
+
 export async function saveItem(actor: Actor, f: Fields, id?: number) {
   manager(actor);
   const values = attributes.map((k) =>
@@ -41,6 +64,15 @@ export async function saveItem(actor: Actor, f: Fields, id?: number) {
   );
   return transaction(async (db) => {
     const old = id ? await locked(db, id) : null;
+    // Keep both labels stable while moving an item between categories.
+    const categoryNames = new Map<number, string>();
+    if (old && old.category_id !== Number(f.category_id)) {
+      const { rows } = await db.query(
+        "select id,name from categories where id=any($1::int[]) order by id for share",
+        [[old.category_id, f.category_id]],
+      );
+      for (const row of rows) categoryNames.set(row.id, row.name);
+    }
     const sql = old
       ? "update items set sku=$1,name=$2,description=$3,unit=$4,reorder_level=$5,category_id=$6 where id=$7 returning *"
       : "insert into items(sku,name,description,unit,reorder_level,category_id) values($1,$2,$3,$4,$5,$6) returning *";
@@ -56,12 +88,8 @@ export async function saveItem(actor: Actor, f: Fields, id?: number) {
         let before = String(old[k]),
           after = String(item[k]);
         if (k === "category_id") {
-          const names = await db.query(
-            "select id,name from categories where id=any($1::int[])",
-            [[old[k], item[k]]],
-          );
-          before = names.rows.find((r) => r.id === old[k]).name;
-          after = names.rows.find((r) => r.id === item[k]).name;
+          before = categoryNames.get(old[k])!;
+          after = categoryNames.get(item[k])!;
         }
         await db.query(
           "insert into events(item_id,actor_id,kind,field,old_value,new_value) values($1,$2,'changed',$3,$4,$5)",

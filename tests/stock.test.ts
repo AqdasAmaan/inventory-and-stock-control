@@ -317,3 +317,102 @@ test("CSV reports physical rows and isolates broken quotes and negative reorder 
     [1, 3],
   );
 });
+
+test("catalog ignores malformed filter IDs and accepts the PostgreSQL integer limit", async () => {
+  await stock.saveItem(manager, form("FilterBounds"));
+  const search = { q: "FilterBounds" };
+  const expected = await queries.catalog(search);
+  assert.ok(expected.total > 0);
+  for (const key of ["category", "location"]) {
+    for (const value of [
+      "",
+      "0",
+      "-1",
+      "1.5",
+      "2e3",
+      "2147483648",
+      "9".repeat(500),
+    ]) {
+      const result = await queries.catalog({ ...search, [key]: value });
+      assert.deepEqual(result, expected, key + "=" + value);
+    }
+    const unmatched = await queries.catalog({ ...search, [key]: "2147483647" });
+    assert.equal(unmatched.total, 0);
+  }
+});
+
+test("category rename audits current and archived members once and rolls back on failure", async () => {
+  const group = (
+    await db.pool.query(
+      "insert into categories(name) values('Cables') returning id",
+    )
+  ).rows[0].id;
+  const active = await stock.saveItem(manager, {
+    ...form("Wire"),
+    category_id: String(group),
+  });
+  const archived = await stock.saveItem(manager, {
+    ...form("Cord"),
+    category_id: String(group),
+  });
+  await stock.archiveItem(manager, archived, true);
+  await assert.rejects(stock.renameCategory(staff, group, "Wiring"), /Manager/);
+  // A missing actor fails the event FK after the category update.
+  await assert.rejects(
+    stock.renameCategory({ ...manager, id: -1 }, group, "Invalid"),
+    { code: "23503" },
+  );
+  assert.equal(
+    (await db.pool.query("select name from categories where id=$1", [group]))
+      .rows[0].name,
+    "Cables",
+  );
+  await stock.renameCategory(manager, group, "Wiring");
+  await stock.renameCategory(manager, group, " Wiring ");
+  const history = await db.pool.query(
+    "select item_id,actor_id,old_value,new_value from events where field='category_name' and new_value='Wiring' order by item_id",
+  );
+  assert.deepEqual(
+    history.rows,
+    [active, archived].map((item_id) => ({
+      item_id,
+      actor_id: manager.id,
+      old_value: "Cables",
+      new_value: "Wiring",
+    })),
+  );
+});
+
+test("a concurrent rename and reassignment leave a continuous category history", async () => {
+  const group = (
+    await db.pool.query(
+      "insert into categories(name) values('Components') returning id",
+    )
+  ).rows[0].id;
+  const fields = form("Connector");
+  const id = await stock.saveItem(manager, {
+    ...fields,
+    category_id: String(group),
+  });
+  await Promise.all([
+    stock.renameCategory(manager, group, "Parts"),
+    stock.saveItem(manager, fields, id),
+  ]);
+  const history = await db.pool.query(
+    "select field,old_value,new_value from events where item_id=$1 and kind='changed' order by at,id",
+    [id],
+  );
+  assert.deepEqual(
+    history.rows,
+    history.rows.length === 1
+      ? [{ field: "category", old_value: "Components", new_value: "Tools" }]
+      : [
+          {
+            field: "category_name",
+            old_value: "Components",
+            new_value: "Parts",
+          },
+          { field: "category", old_value: "Parts", new_value: "Tools" },
+        ],
+  );
+});

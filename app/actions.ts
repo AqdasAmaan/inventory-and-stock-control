@@ -5,7 +5,13 @@ import { revalidatePath } from "next/cache";
 import { requireActor } from "@/lib/auth";
 import { login, digest } from "@/lib/identity";
 import { pool, manager, required, message, InputError } from "@/lib/db";
-import { saveItem, archiveItem, move, dismiss } from "@/lib/inventory";
+import {
+  saveItem,
+  archiveItem,
+  move,
+  dismiss,
+  renameCategory,
+} from "@/lib/inventory";
 export type Result = { error?: string; ok?: string; item?: number };
 export async function signIn(_: Result, form: FormData): Promise<Result> {
   try {
@@ -67,8 +73,10 @@ export async function submit(_: Result, form: FormData): Promise<Result> {
       case "location": {
         manager(actor);
         const table = f.op === "category" ? "categories" : "locations";
-        if (f.id)
-          await pool.query("update " + table + " set name=$1 where id=$2", [
+        if (f.id && f.op === "category")
+          await renameCategory(actor, Number(f.id), f.name);
+        else if (f.id)
+          await pool.query("update locations set name=$1 where id=$2", [
             required(f.name, "Name"),
             f.id,
           ]);

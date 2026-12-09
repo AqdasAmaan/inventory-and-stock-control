@@ -22,8 +22,16 @@ export async function openAlertCount(): Promise<number> {
   );
   return result.rows[0].count;
 }
+// Category and location keys are positive PostgreSQL integers. Treat malformed
+// or repeated URL parameters like the empty "All" option.
+function filterId(value: unknown): number | null {
+  if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
+  const id = Number(value);
+  return id > 0 && id <= 2_147_483_647 ? id : null;
+}
+
 export async function catalog(p: Record<string, string>) {
-  const loc = /^\d+$/.test(p.location ?? "") ? p.location : null;
+  const loc = filterId(p.location);
   const filter = ` from catalog c left join balances b on b.item_id=c.id and b.location_id=$1
     where ($2='' or strpos(lower(c.name),lower($2))>0 or strpos(lower(c.sku),lower($2))>0)
     and ($3::int is null or c.category_id=$3) and ($4='all' or c.archived=($4='archived'))
@@ -31,7 +39,7 @@ export async function catalog(p: Record<string, string>) {
   const args = [
     loc,
     p.q ?? "",
-    /^\d+$/.test(p.category ?? "") ? p.category : null,
+    filterId(p.category),
     p.status ?? "active",
     p.low === "1",
   ];

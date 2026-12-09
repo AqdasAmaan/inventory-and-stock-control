@@ -172,12 +172,9 @@ export default async function Detail({
                 ? "Item created"
                 : e.kind === "note"
                   ? e.new_value
-                  : e.field +
-                    " changed from “" +
-                    e.old_value +
-                    "” to “" +
-                    e.new_value +
-                    "”"}
+                  : e.field === "category_name"
+                    ? `Category renamed from “${e.old_value}” to “${e.new_value}”`
+                    : `${e.field} changed from “${e.old_value}” to “${e.new_value}”`}
             </strong>
             <small>
               {e.email} · {e.at.toISOString().slice(0, 19).replace("T", " ")}{" "}
