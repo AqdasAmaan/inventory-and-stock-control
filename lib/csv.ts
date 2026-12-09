@@ -1,4 +1,4 @@
-import { parse } from "csv-parse/sync";
+import { CsvError, parse } from "csv-parse/sync";
 import { InputError, pool, manager, message, type Actor } from "./db";
 import { move, saveItem } from "./inventory";
 export const headers = {
@@ -7,22 +7,44 @@ export const headers = {
 };
 export type ImportKind = keyof typeof headers;
 export type Report = { row: number; ok: boolean; detail: string };
+
+// Keep the starting spreadsheet line even when a field spans several lines.
+function* csvRows(text: string) {
+  const lines = text.replace(/^\uFEFF/, "").split(/(?<=\n)|(?<=\r)(?!\n)/);
+  for (let start = 0; start < lines.length; start++) {
+    if (!lines[start].trim()) continue;
+    const row = start + 1;
+    let end = start;
+    while (true) {
+      try {
+        const [record] = parse(lines.slice(start, end + 1).join(""), {
+          trim: true,
+        });
+        yield { row, record };
+        start = end;
+        break;
+      } catch (error) {
+        if (!(error instanceof CsvError)) throw error;
+        if (error.code === "CSV_QUOTE_NOT_CLOSED") {
+          // A quoted field may continue until the next line containing a quote.
+          do {
+            end++;
+          } while (end < lines.length && !lines[end].includes('"'));
+          if (end < lines.length) continue;
+        }
+        // Resume just after the broken line, preserving subsequent valid rows.
+        yield { row, record: null };
+        break;
+      }
+    }
+  }
+}
+
 export async function importCsv(actor: Actor, kind: ImportKind, text: string) {
   if (kind === "items") manager(actor);
-  let records: string[][];
-  try {
-    records = parse(text, {
-      bom: true,
-      skip_empty_lines: true,
-      trim: true,
-      relax_column_count: true,
-    });
-  } catch {
-    throw new InputError(
-      "The CSV could not be parsed. Check quoted fields and delimiters.",
-    );
-  }
-  const names = records.shift() ?? [];
+  const records = csvRows(text);
+  const header = records.next();
+  const names = header.done ? [] : (header.value.record ?? []);
   const expected = headers[kind];
   if (
     names.length !== expected.length ||
@@ -30,8 +52,12 @@ export async function importCsv(actor: Actor, kind: ImportKind, text: string) {
   )
     throw new InputError("Expected CSV headers: " + expected.join(", "));
   const report: Report[] = [];
-  for (const [index, record] of records.entries()) {
+  for (const { row, record } of records) {
     try {
+      if (!record)
+        throw new InputError(
+          "Malformed CSV quoting. Check for missing or stray double quotes.",
+        );
       if (record.length !== names.length)
         throw new InputError("Incorrect number of columns.");
       const f = Object.fromEntries(names.map((k, i) => [k, record[i]]));
@@ -60,9 +86,9 @@ export async function importCsv(actor: Actor, kind: ImportKind, text: string) {
           location_id: String(location.id),
         });
       }
-      report.push({ row: index + 2, ok: true, detail: "Imported" });
+      report.push({ row, ok: true, detail: "Imported" });
     } catch (e) {
-      report.push({ row: index + 2, ok: false, detail: message(e) });
+      report.push({ row, ok: false, detail: message(e) });
     }
   }
   return report;

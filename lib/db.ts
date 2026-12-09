@@ -45,9 +45,13 @@ export function decimal(value: unknown, label: string) {
 }
 export function message(error: unknown) {
   if (error instanceof InputError) return error.message;
-  const code = (error as { code?: string })?.code;
+  const { code, constraint } = (error ?? {}) as {
+    code?: string;
+    constraint?: string;
+  };
+  if (code === "23514" && constraint === "items_reorder_level_check")
+    return "Reorder level must be zero or greater.";
   if (code === "23505") {
-    const constraint = (error as { constraint?: string }).constraint;
     if (constraint === "items_sku_key")
       return "An item with this SKU already exists.";
     if (constraint === "assignments_pkey")

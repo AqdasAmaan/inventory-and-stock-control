@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireActor } from "@/lib/auth";
-import { pool } from "@/lib/db";
-import { alertSQL } from "@/lib/queries";
+import { openAlertCount } from "@/lib/queries";
+import AlertBadge from "./alert-badge";
 import { logout } from "../actions";
 export const dynamic = "force-dynamic";
 export default async function Workspace({
@@ -9,9 +9,8 @@ export default async function Workspace({
 }: {
   children: React.ReactNode;
 }) {
-  const actor = await requireActor(),
-    count = (await pool.query("select count(*) from (" + alertSQL + ") a"))
-      .rows[0].count;
+  const actor = await requireActor();
+  const count = await openAlertCount();
   return (
     <div className="shell">
       <aside>
@@ -22,7 +21,7 @@ export default async function Workspace({
           <Link href="/">Overview</Link>
           <Link href="/items">Inventory</Link>
           <Link href="/alerts">
-            Low stock <b>{count}</b>
+            Low stock <AlertBadge count={count} />
           </Link>
           <Link href="/files">Imports &amp; exports</Link>
           {actor.role === "manager" && <Link href="/settings">Settings</Link>}

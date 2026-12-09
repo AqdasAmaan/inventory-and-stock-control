@@ -268,3 +268,52 @@ test("many-to-many assignments grant and revoke access at each endpoint", async 
     [0, 1, 1],
   );
 });
+
+test("CSV reports physical rows and isolates broken quotes and negative reorder levels", async () => {
+  const items = await csv.importCsv(
+    manager,
+    "items",
+    [
+      "sku,name,description,unit,reorder_level,category",
+      'RowsA,A,"first line',
+      'second ""quoted"" line",each,0,Tools',
+      "",
+      'B"bad,B,,each,2,Tools',
+      "RowsC,C,,each,-1,Tools",
+      'RowsD,D,"unclosed,each,2,Tools',
+      "RowsE,E,,each,2,Tools",
+    ].join("\r\n"),
+  );
+  assert.deepEqual(
+    items.map((r) => [r.row, r.ok]),
+    [
+      [2, true],
+      [5, false],
+      [6, false],
+      [7, false],
+      [8, true],
+    ],
+  );
+  assert.match(items[1].detail, /quot/i);
+  assert.match(items[2].detail, /reorder level must be zero or greater/i);
+  assert.match(items[3].detail, /quot/i);
+  const receipts = await csv.importCsv(
+    staff,
+    "receipts",
+    'sku,location,quantity\nRowsA,A,1\n\nB"bad,A,1\nRowsE,A,3',
+  );
+  assert.deepEqual(
+    receipts.map((r) => [r.row, r.ok]),
+    [
+      [2, true],
+      [4, false],
+      [5, true],
+    ],
+  );
+  assert.match(receipts[1].detail, /quot/i);
+  const rows = await queries.catalog({ q: "Rows" });
+  assert.deepEqual(
+    rows.rows.map((r) => Number(r.total)),
+    [1, 3],
+  );
+});

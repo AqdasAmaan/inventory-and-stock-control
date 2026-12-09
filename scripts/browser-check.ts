@@ -139,10 +139,26 @@ async function main() {
     const exported = await page.request.get(base + "/api/export");
     assert.equal(exported.status(), 200);
     assert.match(await exported.text(), /WEB-101/);
+    await staff.goto(base + "/items");
+    const initialCount = Number(await staff.locator("nav b").innerText());
+    assert.ok(initialCount > 0);
     await page.getByRole("link", { name: /Low stock/ }).click();
     await page.getByRole("button", { name: "Dismiss" }).first().click();
+    const remaining = initialCount - 1;
+    const badgeText = new RegExp("^" + remaining + "$");
+    await page.locator("nav b").filter({ hasText: badgeText }).waitFor();
+    await staff.getByRole("link", { name: /Low stock/ }).click();
+    await staff.getByText(remaining + " open", { exact: true }).waitFor();
+    await staff
+      .locator("nav b")
+      .filter({ hasText: badgeText })
+      .waitFor({ timeout: 5000 });
     await page.getByRole("button", { name: "Sign out" }).click();
     await page.waitForURL("**/login");
+    assert.equal(
+      (await page.request.get(base + "/api/alerts/count")).status(),
+      401,
+    );
     assert.equal((await page.request.get(base + "/api/export")).status(), 401);
     console.log(
       "Browser checks passed for manager and staff, item creation, movement, audit note, permissions, mixed CSV import, export, alerts and logout.",

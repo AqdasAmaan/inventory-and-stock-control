@@ -16,6 +16,12 @@ export async function lists(actor: Actor) {
 }
 export const alertSQL =
   "select c.* from catalog c left join dismissals d on d.item_id=c.id where c.archived=false and c.total<=c.reorder_level and d.item_id is null";
+export async function openAlertCount(): Promise<number> {
+  const result = await pool.query(
+    "select count(*)::int as count from (" + alertSQL + ") a",
+  );
+  return result.rows[0].count;
+}
 export async function catalog(p: Record<string, string>) {
   const loc = /^\d+$/.test(p.location ?? "") ? p.location : null;
   const filter = ` from catalog c left join balances b on b.item_id=c.id and b.location_id=$1
