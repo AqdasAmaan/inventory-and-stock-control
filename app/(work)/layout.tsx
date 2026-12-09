@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { requireActor } from "@/lib/auth";
 import { openAlertCount } from "@/lib/queries";
-import AlertBadge from "./alert-badge";
+import { Navigation } from "./navigation";
+import { Brand, Icon } from "../icons";
 import { logout } from "../actions";
 export const dynamic = "force-dynamic";
 export default async function Workspace({
@@ -13,28 +14,30 @@ export default async function Workspace({
   const count = await openAlertCount();
   return (
     <div className="shell">
+      <a className="skip" href="#workspace">
+        Skip to content
+      </a>
       <aside>
-        <Link className="brand" href="/">
-          <i>▤</i> Stockroom
+        <Link className="home" href="/">
+          <Brand />
         </Link>
-        <nav>
-          <Link href="/">Overview</Link>
-          <Link href="/items">Inventory</Link>
-          <Link href="/alerts">
-            Low stock <AlertBadge count={count} />
-          </Link>
-          <Link href="/files">Imports &amp; exports</Link>
-          {actor.role === "manager" && <Link href="/settings">Settings</Link>}
-        </nav>
+        <Navigation count={count} manager={actor.role === "manager"} />
         <footer>
-          <strong>{actor.role}</strong>
-          <small>{actor.email}</small>
+          <div>
+            <strong>{actor.role}</strong>
+            <small>{actor.email}</small>
+          </div>
           <form action={logout}>
-            <button className="quiet">Sign out</button>
+            <button className="quiet">
+              <Icon name="logout" />
+              Sign out
+            </button>
           </form>
         </footer>
       </aside>
-      <main>{children}</main>
+      <main id="workspace" tabIndex={-1}>
+        {children}
+      </main>
     </div>
   );
 }

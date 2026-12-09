@@ -4,7 +4,9 @@ import { requireActor } from "@/lib/auth";
 import { pool } from "@/lib/db";
 import { lists } from "@/lib/queries";
 import { Form } from "@/app/ui";
-import { ItemForm, Options } from "@/app/fields";
+import { MovementForm } from "@/app/movement-form";
+import { StockStatus, fmt } from "@/app/stock";
+import { ItemForm } from "@/app/fields";
 export default async function Detail({
   params,
 }: {
@@ -34,76 +36,60 @@ export default async function Detail({
   const hidden = <input type="hidden" name="id" value={id} />;
   return (
     <>
-      <Link href="/items">← Inventory</Link>
-      <header>
+      <Link className="back" href="/items">
+        ← Inventory
+      </Link>
+      <header className="item-heading">
         <div>
-          <small>
-            {item.sku} · {item.category}
-          </small>
           <h1>{item.name}</h1>
+          <div className="metadata">
+            {item.sku} · {item.category}
+          </div>
+          {item.description && <p className="muted">{item.description}</p>}
         </div>
-        <strong>
-          {Number(item.total)} {item.unit} on hand
-        </strong>
+        <StockStatus item={item} />
       </header>
-      <p>
-        {item.description} · Reorder at {Number(item.reorder_level)} ·{" "}
-        {item.archived ? "Archived" : "Active"}
-      </p>
-      <div className="grid">
+      <div className={item.archived ? "" : "grid detail-grid"}>
         <section className="panel">
+          <div className="global-stock">
+            <div>
+              <small>All locations</small>
+              <strong>
+                {fmt(item.total)} {item.unit} on hand
+              </strong>
+            </div>
+            <div>
+              <small>Reorder level</small>
+              <strong>
+                {fmt(item.reorder_level)} {item.unit}
+              </strong>
+            </div>
+          </div>
           <h2>Stock by location</h2>
           {balances.rows.map((r) => (
             <div className="balance" key={r.name}>
               {r.name}
-              <b>{Number(r.qty)}</b>
+              <b>
+                {fmt(r.qty)} {item.unit}
+              </b>
             </div>
           ))}
+          {!balances.rowCount && <p className="muted">No locations yet.</p>}
         </section>
         {!item.archived && (
           <section className="panel">
             <h2>Record movement</h2>
-            <Form op="move" label="Record movement">
-              {hidden}
-              <div className="fields">
-                <label>
-                  Kind
-                  <select name="kind">
-                    {[
-                      "receipt",
-                      "issue",
-                      "transfer",
-                      ...(actor.role === "manager" ? ["adjustment"] : []),
-                    ].map((k) => (
-                      <option key={k}>{k}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Quantity
-                  <input name="quantity" type="number" step=".001" required />
-                </label>
-                <label>
-                  Location
-                  <select name="location_id" required>
-                    <Options rows={lookups.permitted} />
-                  </select>
-                </label>
-                <label>
-                  Transfer destination
-                  <select name="destination_id">
-                    <option value="">Choose for transfer</option>
-                    <Options rows={lookups.permitted} />
-                  </select>
-                </label>
-                {actor.role === "manager" && (
-                  <label>
-                    Adjustment reason
-                    <input name="reason" />
-                  </label>
-                )}
-              </div>
-            </Form>
+            <MovementForm
+              key={id}
+              item={{
+                id: item.id,
+                name: item.name,
+                sku: item.sku,
+                unit: item.unit,
+              }}
+              locations={lookups.permitted}
+              manager={actor.role === "manager"}
+            />
           </section>
         )}
       </div>
@@ -121,40 +107,58 @@ export default async function Detail({
           </Form>
         </details>
       )}
-      <section className="panel scroll">
+      <section className="panel history">
         <h2>Movement history</h2>
-        <table>
+        <table aria-label="Movement history">
           <thead>
             <tr>
               {[
                 "When (UTC)",
-                "Kind",
+                "Movement",
                 "Quantity",
                 "Location",
                 "Recorded by",
                 "Reason",
               ].map((x) => (
-                <th key={x}>{x}</th>
+                <th scope="col" key={x}>
+                  {x}
+                </th>
               ))}
             </tr>
           </thead>
           <tbody>
             {movements.rows.map((r) => (
               <tr key={r.id}>
-                <td>{r.at.toISOString().slice(0, 19).replace("T", " ")}</td>
-                <td>{r.kind}</td>
-                <td>{Number(r.quantity)}</td>
-                <td>
+                <td data-label="When (UTC)">
+                  <time dateTime={r.at.toISOString()}>
+                    {r.at.toISOString().slice(0, 19).replace("T", " ")}
+                  </time>
+                </td>
+                <td data-label="Movement">
+                  <span className={"pill kind " + r.kind}>{r.kind}</span>
+                </td>
+                <td data-label="Quantity">
+                  <strong>
+                    {r.kind === "issue"
+                      ? "−"
+                      : r.kind === "receipt" ||
+                          (r.kind === "adjustment" && Number(r.quantity) > 0)
+                        ? "+"
+                        : ""}
+                    {fmt(r.quantity)} {item.unit}
+                  </strong>
+                </td>
+                <td data-label="Location">
                   {r.location}
                   {r.destination && " → " + r.destination}
                 </td>
-                <td>{r.email}</td>
-                <td>{r.reason}</td>
+                <td data-label="Recorded by">{r.email}</td>
+                <td data-label="Reason">{r.reason || "—"}</td>
               </tr>
             ))}
           </tbody>
         </table>
-        {!movements.rowCount && <p>No movements yet.</p>}
+        {!movements.rowCount && <p className="empty">No movements yet.</p>}
       </section>
       <section className="panel">
         <h2>Item timeline</h2>

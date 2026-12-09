@@ -116,6 +116,32 @@ async function main() {
     await movement.getByLabel("Quantity").fill("10");
     await movement.getByRole("button").click();
     await staff.getByText("10 each on hand", { exact: true }).waitFor();
+    // A failed issue must never switch back to a receipt on retry.
+    await staff.setViewportSize({ width: 390, height: 844 });
+    const kind = movement.getByLabel("Movement type");
+    const quantity = movement.getByLabel("Quantity");
+    await kind.selectOption("issue");
+    await movement
+      .getByLabel("Issue from")
+      .selectOption({ label: "Retail floor" });
+    await quantity.fill("11");
+    await movement.getByRole("button").click();
+    await movement
+      .getByRole("alert")
+      .filter({ hasText: "Insufficient stock" })
+      .waitFor();
+    await movement.locator("input[aria-invalid=true]:focus").waitFor();
+    assert.equal(await kind.inputValue(), "issue");
+    assert.equal(await quantity.inputValue(), "11");
+    assert.equal(
+      await movement
+        .locator("select[name=location_id] option:checked")
+        .innerText(),
+      "Retail floor",
+    );
+    assert.ok(
+      await staff.evaluate(() => document.body.scrollWidth <= innerWidth),
+    );
     await staff
       .getByLabel("Note", { exact: true })
       .fill("Count verified on shelf");
@@ -146,6 +172,13 @@ async function main() {
     });
     await upload.getByRole("button", { name: "Import CSV" }).click();
     await upload.getByText("2 of 3 rows imported").waitFor();
+    await upload.getByText("2 accepted", { exact: true }).waitFor();
+    await upload.getByText("1 rejected", { exact: true }).waitFor();
+    await upload
+      .getByRole("row")
+      .filter({ hasText: "Row 3" })
+      .getByText("Unknown SKU: BAD")
+      .waitFor();
     const exported = await page.request.get(base + "/api/export");
     assert.equal(exported.status(), 200);
     assert.match(await exported.text(), /WEB-101/);
